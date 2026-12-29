@@ -1471,12 +1471,11 @@ static rsmi_status_t get_power_profiles(uint32_t dv_ind,
   if (ret != RSMI_STATUS_SUCCESS) {
     return ret;
   }
-  assert(val_vec.size() <= RSMI_MAX_NUM_POWER_PROFILES);
   if (val_vec.size() > RSMI_MAX_NUM_POWER_PROFILES + 1 || val_vec.empty()) {
     return RSMI_STATUS_UNEXPECTED_SIZE;
   }
-  // -1 for the header line, below
-  p->num_profiles = static_cast<uint32_t>(val_vec.size() - 1);
+  p->num_profiles = 0;
+  uint32_t current_count = 0;
   bool current = false;
   p->current = RSMI_PWR_PROF_PRST_INVALID;  // init to an invalid value
   p->available_profiles = 0;
@@ -1484,8 +1483,9 @@ static rsmi_status_t get_power_profiles(uint32_t dv_ind,
   rsmi_power_profile_preset_masks_t prof;
   uint32_t prof_ind;
 
-  for (uint32_t i = 1; i < val_vec.size(); ++i) {
-    prof = power_prof_string_to_int(val_vec[i], &current, &prof_ind);
+  // Some drivers omit the header and start with a profile.
+  for (const auto &line : val_vec) {
+    prof = power_prof_string_to_int(line, &current, &prof_ind);
 
     if (prof == RSMI_PWR_PROF_PRST_INVALID) {
       continue;
@@ -1495,15 +1495,22 @@ static rsmi_status_t get_power_profiles(uint32_t dv_ind,
       (*ind_map)[prof] = prof_ind;
     }
 
+    ++p->num_profiles;
     p->available_profiles |= prof;
     if (current) {
-      // Should only be 1 current profile
-      assert(p->current == RSMI_PWR_PROF_PRST_INVALID);
+      ++current_count;
       p->current = prof;
     }
   }
 
-  assert(p->current != RSMI_PWR_PROF_PRST_INVALID);
+  if (p->num_profiles > RSMI_MAX_NUM_POWER_PROFILES) {
+    return RSMI_STATUS_UNEXPECTED_SIZE;
+  }
+  if (current_count != 1) {
+    p->current = RSMI_PWR_PROF_PRST_INVALID;
+    return RSMI_STATUS_UNEXPECTED_DATA;
+  }
+
   return RSMI_STATUS_SUCCESS;
   CATCH
 }
